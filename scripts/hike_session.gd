@@ -1,5 +1,7 @@
 extends Node2D
 const Library = preload("res://scripts/asset_library.gd")
+const Lighting = preload("res://scripts/woodland_lighting.gd")
+const WorldCycle = preload("res://scripts/world_environment.gd")
 
 enum State { HIKE, COMPLETE }
 var state: State = State.HIKE
@@ -25,9 +27,18 @@ var credits: RichTextLabel
 var credits_button: Button
 var bottom: HBoxContainer
 var _new_hike_pending: bool = false
+var lighting
+var environment
 
 
 func _ready() -> void:
+	lighting = Lighting.new()
+	lighting.name = "WoodlandLighting"
+	add_child(lighting)
+	environment = WorldCycle.new()
+	environment.name = "WorldEnvironment"
+	environment.z_index = 5
+	add_child(environment)
 	_build_ui()
 	camera.zoom = Vector2.ONE * 2.2
 	get_viewport().size_changed.connect(_layout_ui)
@@ -107,6 +118,8 @@ func _build_ui() -> void:
 		+ "[url=https://kenney.nl/assets/pixel-ui-pack]Pixel UI Pack[/url] · Kenney / Lynn Evers · CC0\n\n" \
 		+ "[url=https://github.com/alex9978/scatter2d]Scatter2D[/url] · Alessandro Rasulo / HungryProton · MIT\n\n" \
 		+ "[url=https://godotengine.org/license/]Godot Engine and third-party licenses[/url] · MIT\n\n" \
+		+ "Procedural terrain, atmosphere and lighting: original work for this game.\n\n" \
+		+ "Additional scenery, wildlife and weather: original project art and code.\n\n" \
 		+ "Artwork adapted for this game. Original asset licenses still apply."
 	credits.meta_clicked.connect(func(url: Variant): OS.shell_open(str(url)))
 	column.add_child(credits)
@@ -205,11 +218,11 @@ func _process(_delta: float) -> void:
 			elif paused:
 				text = "Paused     ·     Esc  Resume"
 			elif _stairs_exit():
-				text = "A / D or ← / →  Leave the steps and follow the path"
+				text = "A / D or Left / Right  Leave the steps and follow the path"
 			elif player.depth_walking or _near_stairs():
-				text = "W / ↑  Climb into depth     ·     S / ↓  Descend"
+				text = "W / Up  Climb into depth     ·     S / Down  Descend"
 			else:
-				text = "A / D or ← / →  Follow the path     ·     Reverse at each turn"
+				text = "A / D or Left / Right  Follow the path     ·     Reverse at each turn"
 	if text != _last_hint:
 		hint.text = text
 		_last_hint = text
@@ -342,6 +355,9 @@ func _refresh() -> void:
 	player.reset()
 	camera.reframe()
 	landscape.rebuild()
+	lighting.rebuild(trail.hike_seed)
 	backdrop.regenerate(trail.hike_seed)
+	backdrop.apply_mood(lighting.palette)
+	environment.reset()
 	title.text = trail.personality_text()
 	subtitle.text = _short_specs()

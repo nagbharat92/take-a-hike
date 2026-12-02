@@ -8,6 +8,29 @@ A/D or arrows: walk. W/S or up/down: stairs.
 O: overview. T: replay. R: new hike. +/- or wheel: zoom.
 Esc: pause/resume. Credits are in the pause and overview panels (button or C).
 
+Local expedition review (not published)
+--------------------------------------
+The current local source includes three seasons, elevation biomes, original
+scenic focal groups, wildlife and one deterministic day/weather clock.
+Production export: builds/expedition-web/index.html.
+Review-only export: builds/expedition-web/review/index.html.
+Never publish the review fixture or loose restricted artwork.
+
+Targeted tests use the existing Godot SceneTree runner:
+  Godot --headless --path . --script tests/expedition.gd
+  Godot --path . --script tests/expedition.gd -- --render-review
+The second command needs a native Compatibility renderer, opens its own bounded
+test window, writes builds/expedition-review/ captures and exits.
+Existing pixel_motion, presentation, scenery, scatter_integration,
+vegetation_placement, background_composition, lighting_moods and
+regeneration_performance runners also apply. seasonal_scenery and
+surface_lighting need actual native rendering for their material probes.
+
+tests/expedition_browser.cjs uses the existing Playwright runner convention
+(PLAYWRIGHT_MODULE and PLAYWRIGHT_EXECUTABLE_PATH overrides). Serve only the
+dedicated export directory over loopback, not the project or private assets.
+The test validates WebGL2, renders the reference and exercises existing controls.
+
 Source checkout and artwork
 --------------------------
 Requires Godot 4.7.2 stable and Python 3 with Pillow for asset preparation.

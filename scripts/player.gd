@@ -22,6 +22,7 @@ var _frames: Dictionary = {}
 var _gait_direction: float = 1.0
 var _legs: ImageTexture
 var _leg_pose: Array = []
+var _look_frames: Dictionary = {}
 
 
 func _ready() -> void:
@@ -30,6 +31,17 @@ func _ready() -> void:
 		for frame in range(GAIT_FRAMES):
 			frames.append(Library.hiker(frame / 2, mode))
 		_frames[mode] = frames
+	for direction in [-1, 1]:
+		var frames: Array[Texture2D] = []
+		for frame in range(GAIT_FRAMES):
+			var image: Image = _frames.idle[frame].get_image().duplicate()
+			var anchors: Dictionary = Library.attachment_anchors(frame / 2, "idle")
+			var region := Rect2i(anchors.crown + Vector2i(-3, -1), Vector2i(18, 13))
+			var head: Image = image.get_region(region)
+			image.fill_rect(region, Color.TRANSPARENT)
+			image.blit_rect(head, Rect2i(Vector2i.ZERO, head.get_size()), region.position + Vector2i(direction, 0))
+			frames.append(ImageTexture.create_from_image(image))
+		_look_frames[direction] = frames
 	reset()
 
 
@@ -50,7 +62,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	elapsed += delta
+	if get_parent().get("environment") == null:
+		elapsed += delta
 	queue_redraw()
 
 
@@ -185,8 +198,23 @@ func _draw() -> void:
 		_leg_pose = pose
 	draw_texture_rect(_legs, Rect2(Vector2(-36, -75) * PIXEL_SCALE,
 		Vector2(72, 96) * PIXEL_SCALE), false)
-	draw_set_transform(Vector2.ZERO, 0, Vector2(facing if not depth_walking else 1.0, 1))
-	draw_texture_rect(_frames[mode][frame], Rect2(-15, -50.15, 30, 51), false)
+	var expression: Vector2 = body_expression()
+	draw_set_transform(expression, 0, Vector2(facing if not depth_walking else 1.0, 1))
+	var body: Texture2D = _frames[mode][frame]
+	if not moving and not depth_walking:
+		var glance: float = sin(elapsed * 0.18)
+		if absf(glance) > 0.90:
+			body = _look_frames[int(signf(glance))][frame]
+	draw_texture_rect(body, Rect2(-15, -50.15, 30, 51), false)
+
+
+func body_expression() -> Vector2:
+	if not moving:
+		return Vector2.ZERO
+	var tangent: Vector2 = _route_position(_gait_direction * 10) - position
+	var weight: float = -0.65 if depth_walking else clampf(-tangent.y * 0.10, -0.6, 0.6)
+	return Vector2(roundf(signf(tangent.x) * weight),
+		roundf(absf(sin(phase)) * (0.6 if depth_walking else 0.3)))
 
 
 func draw_ellipse_shadow() -> void:

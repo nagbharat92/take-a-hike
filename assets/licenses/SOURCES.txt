@@ -47,5 +47,14 @@ Used: actual nine-slice panels/buttons and imported icons, muted palette.
 No claim that all free packs are CC0.
 
 Original project pixel terrain, backgrounds, backpack adaptations and supporting
-art remain original. No audio, cabin, weather or new gameplay system introduced.
+art remain original. No audio, cabin or new gameplay system introduced.
 Rebuild adaptations: python3 tools/prepare_assets.py (existing Pillow).
+
+Local expedition revision, 2026-10-15
+No new third-party art or shader code was downloaded or incorporated.
+The ancient tree, bird/butterfly/deer sprites, basin geometry, snow patches,
+timber skins, weather and sky extensions are original project art/code.
+Summer/autumn artwork is retained. Winter tree adaptations and hiker glances
+extend the existing High Forest / rvros derivatives under their original terms.
+They are not CC0 and must not be published as loose source artwork.
+No commercial reference-game art was extracted. No paid add-on was used.

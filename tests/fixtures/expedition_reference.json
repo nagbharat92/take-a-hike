@@ -1,0 +1,9 @@
+{
+  "seed": 8,
+  "hero": "ancient tree",
+  "giant_offset": 140.0,
+  "waterfall_fraction": 0.62,
+  "lake_fraction": 0.35,
+  "vista_fraction": 0.72,
+  "description": "Authored shelter, water, meadow and distant-vista reference using generator 8 terrain and the same scenery renderer. Test fixture only."
+}

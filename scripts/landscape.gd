@@ -4,6 +4,19 @@ const Art = preload("res://scripts/pixel_art.gd")
 const Library = preload("res://scripts/asset_library.gd")
 const Placement = preload("res://scripts/vegetation_placement.gd")
 const HikeScatter = preload("res://scripts/hike_scatter.gd")
+const Seasons = preload("res://scripts/seasonal_scenery.gd")
+const Surfaces = preload("res://scripts/surface_lighting.gd")
+const Journey = preload("res://scripts/journey_composition.gd")
+const Expedition = preload("res://scripts/expedition_scenery.gd")
+const Wildlife = preload("res://scripts/quiet_wildlife.gd")
+var journey = Journey.new()
+var expedition = Expedition.new()
+var wildlife = Wildlife.new()
+var reference_recipe: Dictionary = {}
+var surface_lighting = Surfaces.new()
+var seasonal = Seasons.new()
+var seasonal_ferns: Array = []
+var seasonal_grass: Array = []
 var scatter = HikeScatter.new()
 var placement = Placement.new()
 var vegetation: Array[Dictionary] = []
@@ -50,15 +63,16 @@ func _ready() -> void:
 			grass.append(Art.grass(variant, wind))
 		fern_frames.append(ferns)
 		grass_frames.append(grass)
-		rock_textures.append(Art.rock(variant))
+		rock_textures.append(Surfaces.stone_texture(Art.rock(variant)))
 		treads.append(Art.tread(variant))
-	cliff_texture = Art.cliff()
+	cliff_texture = Surfaces.stone_texture(Art.cliff())
 	distant_cliff = Art.cliff(true)
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 
 
 func _process(delta: float) -> void:
-	wind_clock += delta
+	if get_parent().get("environment") == null:
+		wind_clock += delta
 	queue_redraw()
 	if is_instance_valid(distant_canvas):
 		distant_canvas.queue_redraw()
@@ -66,6 +80,7 @@ func _process(delta: float) -> void:
 
 func rebuild() -> void:
 	var stage: int = Time.get_ticks_usec()
+	expedition.landscape = null
 	trees.clear()
 	tree_meshes.clear()
 	stones.clear()
@@ -112,8 +127,10 @@ func rebuild() -> void:
 		clearing["support"] = placement.add_surface(clearing.surface, "clearing", clearing.route)
 	for terminal in terminal_surfaces.values():
 		terminal["support"] = placement.add_surface(terminal.polygon, "stone", PackedVector2Array())
+	journey.build(self)
 	regeneration_timings["terrain_ms"] = (Time.get_ticks_usec() - stage) / 1000.0
 	stage = Time.get_ticks_usec()
+	_compose_near_frames(rng)
 	for climb_index in range(trail.climbs.size()):
 		var climb = trail.climbs[climb_index]
 		var ledge: Dictionary = ledges[climb_index]
@@ -146,6 +163,22 @@ func rebuild() -> void:
 		rock_canvases.append(canvas)
 	queue_redraw()
 	regeneration_timings["render_cache_ms"] = (Time.get_ticks_usec() - stage) / 1000.0
+	apply_season(Seasons.for_seed(trail.hike_seed))
+	expedition.build(self)
+	wildlife.build(self)
+
+
+func apply_season(value: int) -> void:
+	seasonal.rebuild(self, value)
+	seasonal_ferns = seasonal.cover_frames("fern", fern_frames)
+	seasonal_grass = seasonal.cover_frames("grass", grass_frames)
+	if expedition.landscape != null:
+		expedition.apply_season(value)
+	queue_redraw()
+	if is_instance_valid(distant_canvas):
+		distant_canvas.queue_redraw()
+	if is_instance_valid(get_node_or_null("../Foreground")):
+		get_node("../Foreground").queue_redraw()
 
 
 func _is_rest(climb, point: Vector2, margin: float = 0) -> bool:
@@ -231,6 +264,11 @@ func _stairs_clear(root: Vector2, radius: float) -> bool:
 
 func _add_low(kind: String, root: Vector2, support: int, scale_value: float,
 		rng: RandomNumberGenerator) -> void:
+	var elevation: float = journey.elevation(root)
+	if elevation > 0.70 and kind != "moss":
+		return
+	if elevation > 0.35 and kind == "fern":
+		kind = "grass"
 	var half := Vector2(2, 1) if kind == "fern" else Vector2(12 * scale_value, 1)
 	if not placement.supported(support, root, half) or not _boot_clear(root, half.y):
 		return
@@ -245,6 +283,14 @@ func _add_low(kind: String, root: Vector2, support: int, scale_value: float,
 
 func _add_tree(root: Vector2, height: float, variant: int, support: int,
 		rng: RandomNumberGenerator, near: bool = false) -> bool:
+	if journey.reserved(root, height, Library.tree_rect(root, height, variant).size.x * 0.5):
+		tree_rejections["sightline"] = tree_rejections.get("sightline", 0) + 1
+		return false
+	var density: float = journey.tree_density(root)
+	var sample: float = float(posmod(int(root.x) * 73 + int(root.y) * 31, 1000)) / 1000.0
+	if sample > density:
+		tree_rejections["treeline"] = tree_rejections.get("treeline", 0) + 1
+		return false
 	var half: Vector2 = Library.tree_footprint(height, variant)
 	var root_offset: Vector2 = Library.tree_root_offset(height, variant)
 	# Canopies may overhang a slope. Only the measured physical roots need soil.
@@ -286,17 +332,23 @@ func _add_tree(root: Vector2, height: float, variant: int, support: int,
 	return true
 
 
+func _compose_near_frames(rng: RandomNumberGenerator) -> void:
+	for clearing in clearings:
+		var support: int = clearing.support
+		var near_height: float = rng.randf_range(300, 390)
+		var near_half: Vector2 = Library.tree_footprint(near_height, 0)
+		for offset in [-130, -165, -95] if not clearing.summit else [135]:
+			var near_x: float = roundf(clearing.p.x + clearing.direction * offset)
+			var near_roots: PackedVector2Array = placement.shoulder_roots(support, near_x, near_half,
+				Library.tree_root_offset(near_height, 0), Placement.TREE_ROOT_MARGIN,
+				placement.gradient_at(support, near_x, near_half.x))
+			if _add_tree(near_roots[1], near_height, 0, support, rng, true):
+				break
+
+
 func _compose_clearings(rng: RandomNumberGenerator) -> void:
 	for clearing in clearings:
 		var support: int = clearing.support
-		# Reserve near framing first so edge saplings do not crowd its root footprint.
-		var near_x: float = roundf(clearing.p.x + clearing.direction * (208 if not clearing.summit else 135))
-		var near_height: float = rng.randf_range(300, 390)
-		var near_half: Vector2 = Library.tree_footprint(near_height, 0)
-		var near_roots: PackedVector2Array = placement.shoulder_roots(support, near_x, near_half,
-			Library.tree_root_offset(near_height, 0), Placement.TREE_ROOT_MARGIN,
-			placement.gradient_at(support, near_x, near_half.x))
-		_add_tree(near_roots[1], near_height, 0, support, rng, true)
 		# One sheltered grove, an open boot/log corridor, then a small edge sapling.
 		var offsets: Array = [68, 104, 146, 181, 208] if not clearing.summit else [51, 91, 126]
 		for index in range(offsets.size()):
@@ -314,10 +366,32 @@ func _compose_clearings(rng: RandomNumberGenerator) -> void:
 				_add_low("fern", at, support, rng.randf_range(0.35, 0.55), rng)
 
 
-func _compose_distant_ridge(rng: RandomNumberGenerator) -> void:
+func _compose_distant_ridge(_vegetation_rng: RandomNumberGenerator) -> void:
 	# Distant silhouettes root into the existing mountain envelope, not fake ledge soil.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = trail.hike_seed ^ 86028157
 	var support: int = placement.add_surface(mountain, "distant_ridge", PackedVector2Array())
 	var bounds: Rect2 = placement.surfaces[support].bounds
+	var flank_sites: Array[Vector2] = []
+	for x in range(int(bounds.position.x) + 8, int(bounds.end.x), 24):
+		var span: Vector2 = placement.span_at_x(support, x)
+		var root := Vector2(x, span.x + 8)
+		if not is_finite(span.x) or root.y > trail.points[0].y + 170 \
+				or journey.elevation(root) >= 0.70 or placement.slope_at(support, x) >= 0.45:
+			continue
+		if placement.supported(support, root, Library.tree_footprint(160, 0), 1) \
+				and _boot_clear(root, 4) and _tree_clearance(root, 160, 0) >= 160:
+			flank_sites.append(root)
+	flank_sites.sort_custom(func(a: Vector2, b: Vector2):
+		return a.distance_squared_to(trail.points[0]) < b.distance_squared_to(trail.points[0]))
+	if not flank_sites.is_empty():
+		var anchor: Vector2 = flank_sites[0]
+		for root in flank_sites:
+			if root.distance_to(anchor) > 100 or distant_trees.size() >= 3:
+				continue
+			distant_trees.append({"p": root, "height": 160.0, "width": 32.0,
+				"variant": 0, "layer": 2, "support": support,
+				"half": Library.tree_footprint(160, 0)})
 	var left: float = INF
 	var right: float = -INF
 	for point in trail.points:
@@ -329,13 +403,21 @@ func _compose_distant_ridge(rng: RandomNumberGenerator) -> void:
 			var weight: float = placement.patch_weight(x - left, patch)
 			var span: Vector2 = placement.span_at_x(support, x)
 			var slope: float = placement.slope_at(support, x)
-			if weight > 0.15 and slope < 0.45 and bounds.has_point(Vector2(x, span.x + 8)):
+			if weight > 0.15 and slope < 0.45 and bounds.has_point(Vector2(x, span.x + 8)) \
+					and journey.elevation(Vector2(x, span.x)) < 0.84:
 				var root := Vector2(roundf(x), roundf(span.x + 8))
 				var variant: int = 0 if weight > 0.7 else 3
 				var height: float = lerpf(160, rng.randf_range(260, 360), weight)
+				height = minf(height, maxf(45, (0.88 - journey.elevation(root)) *
+					(journey.start_y - journey.summit_y)))
 				var half: Vector2 = Library.tree_footprint(height, variant)
+				var spaced: bool = true
+				for tree in distant_trees:
+					if tree.p.distance_to(root) < 23:
+						spaced = false
+						break
 				if placement.supported(support, root, half, 1) and _boot_clear(root, 4) and \
-						_tree_clearance(root, height, variant) >= height:
+						_tree_clearance(root, height, variant) >= height and spaced:
 					distant_trees.append({"p": root, "height": height, "width": height * 0.2,
 						"variant": variant, "layer": 2, "support": support, "half": half})
 			x += rng.randf_range(24, 36)
@@ -350,10 +432,12 @@ func _surface_chips_on(canvas: Node2D, polygon: PackedVector2Array) -> void:
 				canvas.draw_rect(Rect2(point, Vector2(7, 2)), Color("#4b694d"))
 
 
-func _tree_clearance(root: Vector2, desired: float, variant: int = -1) -> float:
+func _tree_clearance(root: Vector2, desired: float, variant: int = -1, custom_half_width: float = -1) -> float:
 	var height: float = desired
 	var frame: Rect2 = Library.tree_rect(root, desired, variant) if variant >= 0 else \
 		Rect2(root - Vector2(desired * 0.18, desired), Vector2(desired * 0.36, desired))
+	if custom_half_width > 0:
+		frame = Rect2(root - Vector2(custom_half_width, desired), Vector2(custom_half_width * 2, desired))
 	for i in Placement.segments_in(route_index, frame.position.x, frame.end.x):
 		var a: Vector2 = trail.points[i]
 		var b: Vector2 = trail.points[i + 1]
@@ -373,8 +457,9 @@ func _draw_distant(canvas: Node2D) -> void:
 	for tree in distant_trees:
 		var frame: Rect2 = Library.tree_rect(tree.p, tree.height, tree.variant)
 		if view.intersects(frame):
-			var wind: int = 1 + roundi(sin(wind_clock * 1.4 + tree.p.x * 0.013))
-			canvas.draw_texture_rect(pine_frames[tree.variant][wind], frame, false, Color("#718f83"))
+			var wind: int = 1 + roundi(wind_at(tree.p))
+			canvas.draw_texture_rect(seasonal.tree_texture(tree.p, tree.variant, wind),
+				frame, false, Color("#718f83"))
 
 
 func _draw() -> void:
@@ -385,6 +470,12 @@ func _draw() -> void:
 	for clearing in clearings:
 		if view.intersects(_polygon_bounds(clearing.surface).grow(145)):
 			_draw_clearing(clearing)
+	if expedition.landscape != null:
+		expedition.draw_ground(self, view, wind_clock)
+		expedition.draw_wetness(self, view)
+	seasonal.draw_litter(self, view)
+	if expedition.landscape != null:
+		expedition.draw_features(self, view, wind_clock)
 	for tree in foreground_trees:
 		if not camera.overview_enabled and view.has_point(tree.p):
 			_contact_shadow(tree.p + Vector2(2, 2 * tree.root_gradient),
@@ -404,11 +495,11 @@ func _draw() -> void:
 			_fern(reed.p, reed.scale, reed.support)
 	for grass in grasses:
 		if view.grow(18).has_point(grass.p):
-			var wind: int = 1 + roundi(sin(wind_clock * 1.65 + grass.phase))
+			var wind: int = 1 + roundi(wind_at(grass.p))
 			if grass.kind == "moss":
 				draw_rect(Rect2(grass.p - Vector2(3, 1), Vector2(6, 2)), Color("#587653"))
 			else:
-				draw_texture_rect(grass_frames[grass.variant][wind],
+				draw_texture_rect(seasonal_grass[grass.variant][wind],
 					Rect2(grass.p - Vector2(14, 15) * grass.scale, Vector2(28, 16) * grass.scale), false)
 	for climb in trail.climbs:
 		if not climb.rest_points.is_empty():
@@ -422,6 +513,10 @@ func _draw() -> void:
 	draw_line(end + Vector2(37, -3), end + Vector2(37, -70), Color("#a5a785"), 2)
 	_draw_sign(trail.points[0] + Vector2(68, -6))
 	_draw_trailhead(trail.points[0])
+	var world = get_parent().get("environment")
+	if expedition.landscape != null:
+		wildlife.draw_on(self, view, wind_clock, seasonal.season,
+			world.night if world != null else 0, world.precipitation if world != null else 0)
 
 
 func _polygon_bounds(polygon: PackedVector2Array) -> Rect2:
@@ -518,6 +613,7 @@ func _draw_ledge(ledge: Dictionary, canvas: Node2D) -> void:
 			next_sample += 26
 			sample += 1
 		travelled += length
+	surface_lighting.draw_on(canvas, ledge.support)
 
 
 func _stair_outline(stair: Dictionary) -> PackedVector2Array:
@@ -539,6 +635,7 @@ func _cache_rock(polygon: PackedVector2Array, distant: bool = false,
 	var canvas := Node2D.new()
 	canvas.show_behind_parent = true
 	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	canvas.set_meta("atmospheric_depth", distant)
 	var uv := PackedVector2Array()
 	for point in polygon:
 		uv.append(point / (768.0 if distant else 384.0))
@@ -651,6 +748,14 @@ func _draw_stair(stair: Dictionary) -> void:
 		draw_polygon(tread, PackedColorArray([Color.WHITE]),
 			PackedVector2Array([Vector2(0, 0.84), Vector2(1, 0.84),
 				Vector2(1, 0), Vector2(0, 0)]), treads[index % 4])
+		if trail.stairs.find(stair) % 2 == 0:
+			draw_colored_polygon(tread, Color("#8c8161"))
+			draw_line(p + Vector2(-28, 0), p + Vector2(28, 0), Color("#b4a780"), 1)
+			for nail in [-23, 23]:
+				draw_rect(Rect2(p + Vector2(nail, 1), Vector2(2, 1)), Color("#3c514c"))
+		if journey.snow_coverage(p, seasonal.season) > 0.35:
+			draw_line(back + Vector2(-28, -1), back + Vector2(-5, -1), Color("#d1dfda"), 2)
+			draw_line(back + Vector2(8, -1), back + Vector2(28, -1), Color("#d1dfda"), 2)
 		draw_line(p + Vector2(-29, 2), p + Vector2(-10 + index % 5, 2),
 			Color("#a6ae95"), 1)
 		draw_line(p + Vector2(3 + index % 7, 2), p + Vector2(26, 2),
@@ -670,12 +775,13 @@ func _pine(tree: Dictionary) -> void:
 		return
 	var p: Vector2 = tree.p
 	var variant: int = tree.variant
-	var wind: int = 1 + roundi(sin(wind_clock * 1.4 + p.x * 0.013))
+	var wind: int = 1 + roundi(wind_at(p))
 	if tree.layer == 0:
 		_contact_shadow(p + Vector2(2, 2 * tree.root_gradient),
 			tree.half.x + 2, 1.5, 0.12, tree.support, tree.root_gradient)
 	var tint: Color = [Color.WHITE, Color("#91a99a"), Color("#718f83")][tree.layer]
-	draw_mesh(tree_meshes[tree.mesh_index], pine_frames[variant][wind], Transform2D.IDENTITY, tint)
+	draw_mesh(tree_meshes[tree.mesh_index], seasonal.tree_texture(p, variant, wind),
+		Transform2D.IDENTITY, tint)
 
 
 func _rock(p: Vector2, size: float) -> void:
@@ -688,10 +794,16 @@ func _rock(p: Vector2, size: float) -> void:
 func _fern(p: Vector2, scale_value: float = 1.0, support: int = -1) -> void:
 	if fern_frames.is_empty():
 		return
-	var wind: int = 1 + roundi(sin(wind_clock * 1.8 + p.x * 0.03))
+	var wind: int = 1 + roundi(wind_at(p))
 	_contact_shadow(p, 3, 1, 0.09, support)
-	draw_texture_rect(fern_frames[absi(int(p.x)) % 4][wind],
+	draw_texture_rect(seasonal_ferns[absi(int(p.x)) % 4][wind],
 		Rect2(p - Vector2(24, 31) * scale_value, Vector2(48, 32) * scale_value), false)
+
+
+func wind_at(point: Vector2) -> float:
+	# The same travelling gust reaches every plant at a world-space coordinate.
+	return clampf(sin(wind_clock * 1.15 - point.x * 0.009 + point.y * 0.002) * 0.70
+		+ sin(wind_clock * 0.37 - point.x * 0.003) * 0.30, -1, 1)
 
 
 func _contact_shadow(p: Vector2, width: float, height: float, opacity: float,
@@ -958,6 +1070,7 @@ func _draw_clearing(clearing: Dictionary) -> void:
 		face.append(front[index] + Vector2(0, 110 + sin(front[index].x * 0.016) * 12))
 	_textured_cliff(face, Color.WHITE)
 	draw_texture(clearing.texture, clearing.origin)
+	surface_lighting.draw_on(self, clearing.support)
 	# Keep the existing sparse props, independent of the denser shared contour samples.
 	for offset in [-35, 40, 100, 165, 217] if not clearing.summit else [-8, 52, 98, 144]:
 		var x: float = clearing.p.x + clearing.direction * offset

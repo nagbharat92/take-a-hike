@@ -49,8 +49,9 @@ func _draw() -> void:
 		var opacity: float = foliage_opacity(frame, tree.variant)
 		var tint := Color("#657d68")
 		tint.a = opacity
-		var wind: int = 1 + roundi(sin(player.elapsed * 1.07 + tree.phase))
-		draw_mesh(landscape.tree_meshes[tree.mesh_index], landscape.pine_frames[tree.variant][wind],
+		var wind: int = 1 + roundi(landscape.wind_at(tree.p))
+		draw_mesh(landscape.tree_meshes[tree.mesh_index],
+			landscape.seasonal.tree_texture(tree.p, tree.variant, wind),
 			Transform2D.IDENTITY, tint)
 
 

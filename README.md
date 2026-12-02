@@ -6,6 +6,22 @@ A quiet, pixel-art hiking demo built with Godot. Generate a new mountain trail,
 walk its paths and stone stairs, or zoom out to explore the whole route.
 Each hike has its own forest scenery and background mountain. No audio.
 
+The local expedition revision composes woodland, alpine meadow, rocky highlands,
+lakeside pockets and snowy summits. Ancient trees, cliff-fed waterfalls and
+framed mountain views alternate as focal moments. Summer, autumn and winter
+are independent of elevation. Snow covers real top faces; deciduous trees lose
+foliage and conifers carry snow.
+One seeded clock coordinates moving daylight, moonlight, clouds, weather,
+water and restrained local particles. Quiet original birds, butterflies and
+deer inhabit appropriate regions. Replay restores the same journey, season,
+initial time and weather schedule. Pause and Overview freeze the world clock.
+Nearby crowns now cast small, terrain-clipped dappled shadows. Selective leaf
+and backpack edges follow the light, while matte stone planes retain their
+original pixels. Blue hour has subdued cool accents and no sun shafts.
+
+**Local revision only:** the expedition, seasonal and lighting changes are built and tested
+locally; the public game above has not been replaced.
+
 ## Controls
 
 | Key | Action |

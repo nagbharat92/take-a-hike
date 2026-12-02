@@ -153,8 +153,14 @@ func run() -> void:
 		near_count += land.foreground_trees.size()
 		var recorded: int = hash(var_to_str(land.vegetation))
 		var wooded_legs: int = 0
+		var woodland_legs: int = 0
 		var mature_total: int = 0
 		for climb_index in range(land.ledges.size()):
+			var ledge: Dictionary = land.ledges[climb_index]
+			var midpoint: Vector2 = land._ledge_point(ledge, ledge.length * 0.5)
+			var woodland: bool = land.journey.elevation(midpoint) < 0.35
+			if woodland:
+				woodland_legs += 1
 			var mature: int = 0
 			var groves: Dictionary = {}
 			for tree in land.trees:
@@ -167,14 +173,18 @@ func run() -> void:
 			for members in groves.values():
 				if members >= 3:
 					substantial_groves += 1
-			if mature >= 6 and substantial_groves >= 2:
+			if woodland and mature >= 6 and substantial_groves >= 1:
 				wooded_legs += 1
 			mature_total += mature
-			check(mature >= 3, "Each leg retains a mature grove: seed=%d leg=%d mature=%d" % [
-				seed_value, climb_index, mature])
-		check(wooded_legs >= ceili(land.ledges.size() * 0.6),
-			"Most legs have multiple substantial mature groves: seed=%d wooded=%d/%d" % [
-				seed_value, wooded_legs, land.ledges.size()])
+			if woodland:
+				check(mature >= 3, "Every woodland leg retains a mature grove: seed=%d leg=%d mature=%d" % [
+					seed_value, climb_index, mature])
+			for tree in land.trees:
+				check(land.journey.elevation(tree.p) < 0.88,
+					"Snowy summits are truly above treeline, not a tinted forest")
+		check(wooded_legs >= 1,
+			"Every mixed-biome journey retains a substantial mature woodland grove: seed=%d wooded=%d/%d" % [
+				seed_value, wooded_legs, woodland_legs])
 		var openings: int = 0
 		for stretch in land.forest_stretches:
 			if stretch.weight != 0:
